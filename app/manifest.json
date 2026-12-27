@@ -1,0 +1,14 @@
+{
+  "name": "Patta — card game scores",
+  "short_name": "Patta",
+  "description": "Scorekeeper for Rummy, Kachuful, Mendikot, 29, Teen Patti and more.",
+  "start_url": "/app/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a1f18",
+  "theme_color": "#0a1f18",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

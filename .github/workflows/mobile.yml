@@ -1,0 +1,53 @@
+name: Build native app (React Native)
+on:
+  workflow_dispatch:
+  push:
+    paths: ['mobile/**', '.github/workflows/mobile.yml']
+permissions:
+  contents: write
+concurrency: { group: patta-android, cancel-in-progress: true }
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - name: Generate Android project
+        run: npx expo prebuild -p android --no-install
+        env: { CI: '1', EXPO_NO_TELEMETRY: '1' }
+      - name: Build APK
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon assembleRelease bundleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+      - name: Sign with the upload key (when it's set up)
+        env:
+          KS: ${{ secrets.UPLOAD_KEYSTORE_B64 }}
+          KP: ${{ secrets.UPLOAD_KEYSTORE_PASS }}
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          if [ -z "$KS" ]; then cp $APK Patta-native.apk; cp $AAB Patta-unsigned.aab; echo "SIGNED=no" >> $GITHUB_ENV; exit 0; fi
+          echo "$KS" | base64 -d > ks.jks
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner sign --ks ks.jks --ks-key-alias patta --ks-pass pass:$KP --key-pass pass:$KP --out Patta-native.apk $APK
+          cp $AAB Patta.aab && zip -q -d Patta.aab 'META-INF/*' || true
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore ks.jks -storepass "$KP" -keypass "$KP" Patta.aab patta
+          jarsigner -verify Patta.aab | tail -1
+          keytool -list -v -keystore ks.jks -storepass "$KP" -alias patta | grep SHA256
+          rm ks.jks; echo "SIGNED=yes" >> $GITHUB_ENV
+      - name: Publish download
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          if [ "$SIGNED" = yes ]; then
+            gh release delete native-release -y --cleanup-tag 2>/dev/null || true
+            gh release create native-release Patta.aab Patta-native.apk --title "Patta for Google Play (build #${{ github.run_number }})" \
+              --notes "Upload Patta.aab to Google Play Console. Patta-native.apk is the same build for direct install." --prerelease
+          fi
+          gh release delete native-test -y --cleanup-tag 2>/dev/null || true
+          gh release create native-test Patta-native.apk $(ls Patta-unsigned.aab 2>/dev/null) --title "Patta native app (test build #${{ github.run_number }})" \
+            --notes "React Native test build. Install Patta-native.apk on an Android phone." --prerelease
