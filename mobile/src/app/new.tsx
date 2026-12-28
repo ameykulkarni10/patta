@@ -55,6 +55,7 @@ export default function NewGame(){
   let problem = '';
   if(names.length < def.min) problem = `Add at least ${def.min} players`;
   else if(def.teams && (!teamA.length || !teamB.length)) problem = 'Both teams need players';
+  else if(def.id === 'mendikot' && names.length % 2) problem = 'Mendikot needs an even number of players';
   else if(def.teams && def.id !== 'seep' && teamA.length !== teamB.length) problem = 'Teams should be the same size';
   else if(def.kind === 'kachuful' && (s.max || 0) * names.length > 52) problem = `Max ${maxCards} cards each with ${names.length} players`;
 
@@ -153,6 +154,12 @@ export default function NewGame(){
               </View>
               <Toggle label="Dealer can't balance the bids" sub="Warn if total bids equal the cards dealt" value={!!s.hook} onChange={v => set({ hook: v })} />
             </>}
+            {def.id === 'mendikot' && <>
+              <View><Text style={st.rl}>Decks</Text>
+                <Segs value={s.decks || 1} options={[{ v: 1, t: '1 deck · 4 tens' }, { v: 2, t: '2 decks · 8 tens' }]} onChange={v => set({ decks: v })} />
+                <Text style={st.hint}>Any even number of players, split into two equal teams.{names.length >= 8 && (s.decks || 1) === 1 ? ' With 8 or more players, most groups use 2 decks.' : ''}</Text>
+              </View>
+            </>}
             {def.id === 'seep' && <>
               <Row label="Win by" hint={s.lead ? 'Lead of this many points' : 'First to this total'}><NumBox value={String(s.limit)} onChange={v => set({ limit: Number(v) || 0 })} step={50} min={0} width={74} /></Row>
               <Toggle label="Count it as a lead" sub="Off = first team to reach the score" value={!!s.lead} onChange={v => set({ lead: v })} />
@@ -160,7 +167,7 @@ export default function NewGame(){
             {def.kind === 'twentynine' && <Row label="Game points to win"><NumBox value={String(s.limit)} onChange={v => set({ limit: Number(v) || 1 })} min={1} max={20} /></Row>}
             {def.kind === 'stones' && <Row label="Stones per team"><NumBox value={String(s.start)} onChange={v => set({ start: Number(v) || 1 })} min={1} max={30} /></Row>}
             {def.kind === 'kaliteeri' && <Toggle label="Partners also lose" sub="When the bid fails, partners lose the bid too" value={!!s.partnersLose} onChange={v => set({ partnersLose: v })} />}
-            {(def.kind === 'pick' || def.kind === 'hands' || def.kind === 'targets' || def.id === 'literature') &&
+            {(def.kind === 'pick' || (def.kind === 'hands' && def.id !== 'mendikot') || def.kind === 'targets' || def.id === 'literature') &&
               <Text style={{ color: C.muted, fontSize: 13 }}>Nothing to set. Just play.</Text>}
           </Card>
         </View>

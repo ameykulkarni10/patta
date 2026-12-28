@@ -224,7 +224,7 @@ export function Entry({ g, visible, onClose, onSave, onBids }: Props){
       body = <>
         <TeamPick g={g} tm={tm} setTm={setTm} label="Who won the hand?" />
         <Label style={{ marginTop: 16 }}>How</Label>
-        <Segs value={type} options={(def.types || []).map(x => ({ v: x.k, t: x.label }))} onChange={x => setType(String(x))} />
+        <Segs value={type} options={(def.types || []).map(x => ({ v: x.k, t: def.id === 'mendikot' && x.k === 'mendi' ? `Mendikot (all ${4 * (g.s.decks || 1)} tens)` : x.label }))} onChange={x => setType(String(x))} />
       </>;
       save = () => onSave({ team: tm, type });
       break;

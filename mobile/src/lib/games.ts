@@ -31,6 +31,7 @@ export type Settings = {
   word?: string;              // pick: letters for each loss (GADHA)
   mode?: 'win' | 'lose';      // pick: are we picking the winner or the loser
   unit?: string;              // what the numbers are called
+  decks?: number;             // mendikot: 1 or 2 decks
 };
 
 export type HandType = { k: string; label: string; pts: number };
@@ -60,11 +61,11 @@ export const GAMES: GameDef[] = [
     s: { max: 7, order: 'down-up', scoring: 'x10-miss', hook: true, unit: 'pts' },
   },
   {
-    id: 'mendikot', name: 'Mendikot', aka: 'Dehla Pakad', emoji: '🔟', kind: 'hands', min: 4, max: 8, teams: true, tag: 'Teams',
-    blurb: 'Two teams fight for the tens.',
-    how: 'After each hand, pick the team that won and how: tens (3 tens or more), Mendikot (all four tens) or 52-card / whitewash. Hands are counted per team.',
-    s: { unit: 'hands' },
-    types: [{ k: 'win', label: 'Won the tens', pts: 1 }, { k: 'mendi', label: 'Mendikot (all 4 tens)', pts: 2 }, { k: 'white', label: 'Whitewash (all tricks)', pts: 3 }],
+    id: 'mendikot', name: 'Mendikot', aka: 'Dehla Pakad', emoji: '🔟', kind: 'hands', min: 4, max: 12, teams: true, tag: 'Teams',
+    blurb: 'Two teams fight for the tens. Any even number of players, 1 or 2 decks.',
+    how: 'Any even number of players in two teams, with 1 or 2 decks. After each hand, pick the team that won and how: the tens (most tens), Mendikot (all the tens) or whitewash (all tricks). Hands are counted per team.',
+    s: { unit: 'hands', decks: 1 },
+    types: [{ k: 'win', label: 'Won the tens', pts: 1 }, { k: 'mendi', label: 'Mendikot (all the tens)', pts: 2 }, { k: 'white', label: 'Whitewash (all tricks)', pts: 3 }],
   },
   {
     id: 'pool101', name: 'Pool Rummy 101', aka: 'Rummy', emoji: '🃏', kind: 'points', min: 2, max: 8, tag: 'Popular',
