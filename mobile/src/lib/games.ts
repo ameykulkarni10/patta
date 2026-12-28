@@ -13,7 +13,7 @@ export type Kind =
   | 'hands'      // two teams, pick who won the hand and how (Mendikot, Court Piece)
   | 'twentynine' // 29: bidding team +1 / -1 game point
   | 'stones'     // 304: teams start with stones and lose them
-  | 'pick';      // pick one player each round (winner or loser) — Bluff, Bhabhi, Gadha, Gulam Chor
+  | 'pick';      // pick one player each round (winner or loser) — Bluff, Gadha, Gulam Chor
 
 export type Settings = {
   low?: boolean;              // lowest total wins
@@ -156,12 +156,6 @@ export const GAMES: GameDef[] = [
     blurb: 'Lose a hand, get a letter. Spell G-A-D-H-A and you are the gadha.',
     how: 'After each hand, tap the player who lost. They get the next letter of GADHA. Whoever spells it first is the gadha.',
     s: { mode: 'lose', word: 'GADHA' },
-  },
-  {
-    id: 'bhabhi', name: 'Bhabhi', aka: 'Thulla · Get Away', emoji: '🙈', kind: 'pick', min: 3, max: 10,
-    blurb: 'Last one holding cards is the Bhabhi.',
-    how: 'After each hand, tap the Bhabhi. Fewest Bhabhis wins the night.',
-    s: { mode: 'lose' },
   },
   {
     id: 'gulamchor', name: 'Gulam Chor', aka: 'Old Maid · Chor', emoji: '🕵️', kind: 'pick', min: 3, max: 10,

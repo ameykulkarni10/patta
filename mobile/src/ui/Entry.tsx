@@ -208,7 +208,7 @@ export function Entry({ g, visible, onClose, onSave }: Props){
     case 'pick':
       ok = false;
       body = <>
-        <Label>{g.s.mode === 'win' ? 'Who won this hand?' : def.id === 'bhabhi' ? 'Who is the Bhabhi?' : def.id === 'gulamchor' ? 'Who is the Chor?' : 'Who lost this hand?'}</Label>
+        <Label>{g.s.mode === 'win' ? 'Who won this hand?' : def.id === 'gulamchor' ? 'Who is the Chor?' : 'Who lost this hand?'}</Label>
         <View style={st.pickWrap}>
           {active.map(p => (
             <Pressable key={p.id} onPress={() => { tap(); onSave({ p: p.id }); }} style={({ pressed }) => [st.bigPick, pressed && { borderColor: C.gold, backgroundColor: 'rgba(232,195,106,0.16)' }]}>
