@@ -24,7 +24,7 @@ export type Settings = {
   collectOnly?: boolean;      // pot: losers don't go negative (Uno)
   max?: number;               // kachuful: most cards in a round
   order?: 'down-up' | 'up-down' | 'down' | 'up';
-  scoring?: '10+bid' | 'bid*10' | '1+bid' | 'bid+tricks';
+  scoring?: 'x10-miss' | '10+bid' | 'bid*10' | '1+bid' | 'bid+tricks';
   hook?: boolean;             // kachuful: dealer can't make bids total = cards
   lead?: boolean;             // teampoints: target is a lead, not a total
   partnersLose?: boolean;     // kali teeri: partners also lose when the bid fails
@@ -54,6 +54,19 @@ export type GameDef = {
 
 export const GAMES: GameDef[] = [
   {
+    id: 'kachuful', name: 'Kachuful', aka: 'Judgement · Oh Hell', emoji: '♠️', kind: 'kachuful', min: 3, max: 8, tag: 'Popular',
+    blurb: 'Call your tricks exactly. Kali, Chokat, Fuli, Laal trumps.',
+    how: 'Each round: enter everyone\'s bid, then the tricks they made. Make your bid exactly for bid × 10 (a bid of 0 made = 10). Miss and you lose 10 for every trick you are off: bid 3, made 2 = −10; bid 4, made 1 = −30. Cards go down then back up, and trumps rotate ♠ ♦ ♣ ♥.',
+    s: { max: 7, order: 'down-up', scoring: 'x10-miss', hook: true, unit: 'pts' },
+  },
+  {
+    id: 'mendikot', name: 'Mendikot', aka: 'Dehla Pakad', emoji: '🔟', kind: 'hands', min: 4, max: 8, teams: true, tag: 'Teams',
+    blurb: 'Two teams fight for the tens.',
+    how: 'After each hand, pick the team that won and how: tens (3 tens or more), Mendikot (all four tens) or 52-card / whitewash. Hands are counted per team.',
+    s: { unit: 'hands' },
+    types: [{ k: 'win', label: 'Won the tens', pts: 1 }, { k: 'mendi', label: 'Mendikot (all 4 tens)', pts: 2 }, { k: 'white', label: 'Whitewash (all tricks)', pts: 3 }],
+  },
+  {
     id: 'pool101', name: 'Pool Rummy 101', aka: 'Rummy', emoji: '🃏', kind: 'points', min: 2, max: 8, tag: 'Popular',
     blurb: 'Lowest score wins. Reach 101 and you are out.',
     how: 'Enter each player\'s points every deal (0 for the one who declares). Drop = 20, middle drop = 40, full count = 80. A player who reaches 101 is out; the last one left wins. You can let an out player rejoin.',
@@ -80,19 +93,6 @@ export const GAMES: GameDef[] = [
     how: 'Each deal, pick the winner and enter the others\' points. The winner gains the total, the others lose theirs. After the last deal, highest chips win.',
     s: { start: 0, rounds: 3, unit: 'chips' },
     quick: [{ label: 'Drop', value: 20 }, { label: 'Mid drop', value: 40 }, { label: 'Full', value: 80 }],
-  },
-  {
-    id: 'kachuful', name: 'Kachuful', aka: 'Judgement · Oh Hell', emoji: '♠️', kind: 'kachuful', min: 3, max: 8, tag: 'Popular',
-    blurb: 'Call your tricks exactly. Kali, Chokat, Fuli, Laal trumps.',
-    how: 'Each round: enter everyone\'s bid, then the tricks they made. Make your bid exactly to score (10 + bid by default); miss and you get 0. Cards go down then back up, and trumps rotate ♠ ♦ ♣ ♥.',
-    s: { max: 7, order: 'down-up', scoring: '10+bid', hook: true, unit: 'pts' },
-  },
-  {
-    id: 'mendikot', name: 'Mendikot', aka: 'Dehla Pakad', emoji: '🔟', kind: 'hands', min: 4, max: 8, teams: true, tag: 'Teams',
-    blurb: 'Two teams fight for the tens.',
-    how: 'After each hand, pick the team that won and how: tens (3 tens or more), Mendikot (all four tens) or 52-card / whitewash. Hands are counted per team.',
-    s: { unit: 'hands' },
-    types: [{ k: 'win', label: 'Won the tens', pts: 1 }, { k: 'mendi', label: 'Mendikot (all 4 tens)', pts: 2 }, { k: 'white', label: 'Whitewash (all tricks)', pts: 3 }],
   },
   {
     id: 'courtpiece', name: 'Court Piece', aka: 'Rang · Coat', emoji: '👑', kind: 'hands', min: 4, max: 4, teams: true,
@@ -206,6 +206,7 @@ export function kachufulPlan(max: number, order: Settings['order']): number[] {
   return [...down, ...up.slice(1)];
 }
 export function kachufulScore(bid: number, tricks: number, scoring: Settings['scoring']): number {
+  if(scoring === 'x10-miss') return bid === tricks ? (bid === 0 ? 10 : bid * 10) : -10 * Math.abs(bid - tricks);
   if(scoring === 'bid+tricks') return bid === tricks ? 10 + bid : tricks;
   if(bid !== tricks) return 0;
   if(scoring === 'bid*10') return bid === 0 ? 10 : bid * 10;

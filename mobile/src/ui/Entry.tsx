@@ -1,8 +1,8 @@
 // The "add a round" sheet. One form per kind of scoring.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Game, Round, dealerOf, kachufulRound, playedRounds, standings, targetOf } from '../lib/score';
-import { gameById, SUITS, SUIT_NAMES } from '../lib/games';
+import { Game, Round, dealerOf, kachufulRound, playedRounds, signed, standings, targetOf } from '../lib/score';
+import { gameById, kachufulScore, SUITS, SUIT_NAMES } from '../lib/games';
 import { Avatar, Btn, Ghost, Label, NumBox, Segs, Sheet } from './kit';
 import { C, tap } from './theme';
 
@@ -104,14 +104,16 @@ export function Entry({ g, visible, onClose, onSave }: Props){
           Bids {bids} of {k.cards}{g.s.hook && allBid && bids === k.cards ? ` — ${dealer?.name} (dealer) can't make it ${k.cards}` : bids > k.cards ? ' · overbid' : bids < k.cards ? ' · underbid' : ''}
         </Text>
         {g.players.map(p => {
-          const hit = bid[p.id] !== undefined && bid[p.id] !== '' && got[p.id] !== undefined && got[p.id] !== '' && bid[p.id] === got[p.id];
+          const both = bid[p.id] !== undefined && bid[p.id] !== '' && got[p.id] !== undefined && got[p.id] !== '';
+          const hit = both && num(bid[p.id]) === num(got[p.id]);
+          const pts = both ? kachufulScore(num(bid[p.id]), num(got[p.id]), g.s.scoring) : 0;
           return (
-            <View key={p.id} style={[st.kRow, hit && { borderColor: 'rgba(76,211,155,0.5)' }]}>
+            <View key={p.id} style={[st.kRow, hit && { borderColor: 'rgba(76,211,155,0.5)' }, both && !hit && pts < 0 && { borderColor: 'rgba(240,96,96,0.45)' }]}>
               <View style={[st.prow, { marginBottom: 8 }]}>
                 <Avatar name={p.name} color={p.color} size={26} />
                 <Text style={{ color: C.text, fontWeight: '800', fontSize: 15, flex: 1 }} numberOfLines={1}>{p.name}</Text>
                 {dealer?.id === p.id && <Text style={st.dTag}>DEALER</Text>}
-                {hit && <Text style={{ color: C.green, fontWeight: '800', fontSize: 12 }}>✓ exact</Text>}
+                {both && <Text style={{ color: pts > 0 ? C.green : pts < 0 ? C.red : C.muted, fontWeight: '800', fontSize: 13 }}>{hit ? '✓ ' : ''}{signed(pts)}</Text>}
               </View>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Text style={st.colH}>BID</Text><NumBox value={bid[p.id] ?? ''} onChange={x => setBid({ ...bid, [p.id]: x })} min={0} max={k.cards} width={40} compact /></View>

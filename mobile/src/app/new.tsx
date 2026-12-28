@@ -149,7 +149,7 @@ export default function NewGame(){
                 <Text style={st.hint}>{plan.length} rounds: {plan.join(' · ')}</Text>
               </View>
               <View><Text style={st.rl}>Points for an exact bid</Text>
-                <Segs value={s.scoring || '10+bid'} options={[{ v: '10+bid', t: '10 + bid' }, { v: 'bid*10', t: 'bid × 10' }, { v: '1+bid', t: '1 + bid' }, { v: 'bid+tricks', t: 'Miss = tricks' }]} onChange={v => set({ scoring: v })} />
+                <Segs value={s.scoring || 'x10-miss'} options={[{ v: 'x10-miss', t: '×10, miss −10' }, { v: '10+bid', t: '10 + bid' }, { v: 'bid*10', t: 'bid × 10' }, { v: '1+bid', t: '1 + bid' }, { v: 'bid+tricks', t: 'Miss = tricks' }]} onChange={v => set({ scoring: v })} />
               </View>
               <Toggle label="Dealer can't balance the bids" sub="Warn if total bids equal the cards dealt" value={!!s.hook} onChange={v => set({ hook: v })} />
             </>}
