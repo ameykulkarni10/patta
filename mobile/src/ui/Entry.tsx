@@ -6,12 +6,9 @@ import { gameById, kachufulScore, SUITS, SUIT_NAMES } from '../lib/games';
 import { Avatar, Btn, Ghost, Label, NumBox, Segs, Sheet } from './kit';
 import { C, tap } from './theme';
 
-type Props = { g: Game; visible: boolean; onClose(): void; onSave(r: Omit<Round, 'at'>): void };
+type Props = { g: Game; visible: boolean; onClose(): void; onSave(r: Omit<Round, 'at'>): void; onBids?(bid: Record<string, number> | null): void };
 
-// Kachuful bids survive closing the sheet (bids are made before the hand is played)
-const drafts: Record<string, { bid: Record<string, string>; got: Record<string, string>; round: number }> = {};
-
-export function Entry({ g, visible, onClose, onSave }: Props){
+export function Entry({ g, visible, onClose, onSave, onBids }: Props){
   const def = gameById(g.def);
   const ri = playedRounds(g);
   const stand = useMemo(() => standings(g), [g]);
@@ -32,20 +29,20 @@ export function Entry({ g, visible, onClose, onSave }: Props){
   const [b, setB] = useState('');
   const [partners, setPartners] = useState<string[]>([]);
   const [t, setT] = useState<[string, string]>(['', '']);
+  const [phase, setPhase] = useState<'bid' | 'made'>('bid');
 
   useEffect(() => {
     if(!visible) return;
     setV({}); setW(''); setTm(-1); setType('win'); setMade(true); setMult(1); setN('1'); setPartners([]); setT(['', '']);
     setB(def.kind === 'twentynine' ? '16' : def.kind === 'kaliteeri' ? '150' : '');
-    const d = drafts[g.id];
-    if(def.kind === 'kachuful' && d && d.round === ri){ setBid(d.bid); setGot(d.got); }
-    else { setBid({}); setGot({}); }
+    const pb = g.pending && g.pending.r === ri ? g.pending.bid : null;
+    setBid(pb ? Object.fromEntries(Object.entries(pb).map(([k, x]) => [k, String(x)])) : {});
+    setGot({}); setPhase(pb ? 'made' : 'bid');
   }, [visible]);
-  useEffect(() => { if(def.kind === 'kachuful' && visible) drafts[g.id] = { bid, got, round: ri }; }, [bid, got]);
 
   const num = (x?: string) => Number(x) || 0;
   let body: React.ReactNode = null, ok = true, note = '', save = () => {};
-  const title = `Round ${ri + 1}`;
+  const title = def.kind === 'kachuful' ? `Round ${ri + 1} · ${phase === 'bid' ? 'Bids' : 'Tricks made'}` : `Round ${ri + 1}`;
 
   switch(def.kind){
     case 'points': {
@@ -89,41 +86,91 @@ export function Entry({ g, visible, onClose, onSave }: Props){
     }
     case 'kachuful': {
       const k = kachufulRound(g, ri);
-      const bids = g.players.reduce((a, p) => a + num(bid[p.id]), 0);
-      const tricks = g.players.reduce((a, p) => a + num(got[p.id]), 0);
-      const allBid = g.players.every(p => bid[p.id] !== undefined && bid[p.id] !== '');
-      ok = allBid && tricks === k.cards;
-      note = !allBid ? 'Enter everyone\'s bid' : tricks !== k.cards ? `Tricks must add up to ${k.cards} (now ${tricks})` : '';
       const dealer = dealerOf(g, ri);
-      body = <>
+      const di = dealer ? g.players.findIndex(p => p.id === dealer.id) : -1;
+      const order = di < 0 ? g.players : [...g.players.slice(di + 1), ...g.players.slice(0, di + 1)];  // dealer bids last
+      const filled = (o: Record<string, string>, id: string) => o[id] !== undefined && o[id] !== '';
+      const bids = g.players.reduce((a, p) => a + num(bid[p.id]), 0);
+      const allBid = g.players.every(p => filled(bid, p.id));
+      const hooked = !!g.s.hook && allBid && bids === k.cards;
+      const banner = (
         <View style={st.banner}>
           <Text style={st.bannerBig}>{k.cards} {k.cards === 1 ? 'card' : 'cards'}</Text>
           <Text style={[st.bannerBig, { color: k.suit % 2 ? C.red : C.text }]}>{SUITS[k.suit]} {SUIT_NAMES[k.suit]}</Text>
         </View>
-        <Text style={{ color: g.s.hook && allBid && bids === k.cards ? C.red : C.muted, fontSize: 13, marginBottom: 12, textAlign: 'center' }}>
-          Bids {bids} of {k.cards}{g.s.hook && allBid && bids === k.cards ? ` — ${dealer?.name} (dealer) can't make it ${k.cards}` : bids > k.cards ? ' · overbid' : bids < k.cards ? ' · underbid' : ''}
-        </Text>
-        {g.players.map(p => {
-          const both = bid[p.id] !== undefined && bid[p.id] !== '' && got[p.id] !== undefined && got[p.id] !== '';
-          const hit = both && num(bid[p.id]) === num(got[p.id]);
-          const pts = both ? kachufulScore(num(bid[p.id]), num(got[p.id]), g.s.scoring) : 0;
+      );
+      if(phase === 'bid'){
+        ok = allBid && !hooked;
+        note = !allBid ? 'Enter everyone\'s bid. Dealer bids last.' : hooked ? `${dealer?.name} (dealer) can't bid ${num(bid[dealer!.id])}: bids can't add up to ${k.cards}` : '';
+        body = <>
+          {banner}
+          <Text style={{ color: hooked ? C.red : C.muted, fontSize: 13, marginBottom: 12, textAlign: 'center' }}>
+            Step 1 of 2 · Bids {bids} of {k.cards}{allBid ? (bids > k.cards ? ' · overbid' : bids < k.cards ? ' · underbid' : '') : ''}
+          </Text>
+          {order.map((p, i) => {
+            const isD = dealer?.id === p.id;
+            // what the dealer can't say
+            const rest = order.slice(0, -1).every(q => filled(bid, q.id)) ? k.cards - order.slice(0, -1).reduce((a, q) => a + num(bid[q.id]), 0) : -1;
+            return (
+              <View key={p.id} style={[st.kRow, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+                <Text style={{ color: C.muted, width: 14, fontWeight: '800' }}>{i + 1}</Text>
+                <Avatar name={p.name} color={p.color} size={30} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: C.text, fontWeight: '800', fontSize: 15 }} numberOfLines={1}>{p.name}</Text>
+                  {isD && <Text style={{ color: g.s.hook && rest >= 0 && rest <= k.cards ? C.gold : C.muted, fontSize: 11 }}>{g.s.hook && rest >= 0 && rest <= k.cards ? `Dealer · can't say ${rest}` : 'Dealer · bids last'}</Text>}
+                </View>
+                <NumBox value={bid[p.id] ?? ''} onChange={x => setBid({ ...bid, [p.id]: x })} min={0} max={k.cards} width={44} />
+              </View>
+            );
+          })}
+        </>;
+        save = () => { onBids?.(Object.fromEntries(g.players.map(p => [p.id, num(bid[p.id])]))); };
+        break;
+      }
+      // step 2: what each player made, against the saved bids
+      const tricks = g.players.reduce((a, p) => a + num(got[p.id]), 0);
+      const allGot = g.players.every(p => filled(got, p.id));
+      const empty = g.players.filter(p => !filled(got, p.id));
+      const left = k.cards - tricks;
+      ok = allGot && tricks === k.cards;
+      note = left < 0 ? `Too many tricks: ${tricks} of ${k.cards}` : !allGot ? `Tap ✓ Made, or set the tricks · ${left} ${left === 1 ? 'trick' : 'tricks'} left` : tricks !== k.cards ? `Tricks must add up to ${k.cards} (now ${tricks})` : '';
+      body = <>
+        {banner}
+        <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+          <Text style={{ color: C.muted, fontSize: 13 }}>Step 2 of 2 · Bids {bids} of {k.cards}</Text>
+          <Pressable onPress={() => { tap(); setPhase('bid'); }} hitSlop={8}><Text style={{ color: C.gold, fontWeight: '700', fontSize: 13 }}>✎ Edit bids</Text></Pressable>
+        </View>
+        {order.map(p => {
+          const has = filled(got, p.id);
+          const bd = num(bid[p.id]);
+          const hit = has && num(got[p.id]) === bd;
+          const pts = has ? kachufulScore(bd, num(got[p.id]), g.s.scoring) : 0;
+          const auto = !has && empty.length === 1 && left >= 0 ? left : -1;
           return (
-            <View key={p.id} style={[st.kRow, hit && { borderColor: 'rgba(76,211,155,0.5)' }, both && !hit && pts < 0 && { borderColor: 'rgba(240,96,96,0.45)' }]}>
-              <View style={[st.prow, { marginBottom: 8 }]}>
+            <View key={p.id} style={[st.kRow, hit && { borderColor: 'rgba(76,211,155,0.5)' }, has && !hit && { borderColor: 'rgba(240,96,96,0.45)' }]}>
+              <View style={[st.prow, { marginBottom: 10 }]}>
                 <Avatar name={p.name} color={p.color} size={26} />
                 <Text style={{ color: C.text, fontWeight: '800', fontSize: 15, flex: 1 }} numberOfLines={1}>{p.name}</Text>
                 {dealer?.id === p.id && <Text style={st.dTag}>DEALER</Text>}
-                {both && <Text style={{ color: pts > 0 ? C.green : pts < 0 ? C.red : C.muted, fontWeight: '800', fontSize: 13 }}>{hit ? '✓ ' : ''}{signed(pts)}</Text>}
+                <Text style={st.bidChip}>BID {bd}</Text>
               </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Text style={st.colH}>BID</Text><NumBox value={bid[p.id] ?? ''} onChange={x => setBid({ ...bid, [p.id]: x })} min={0} max={k.cards} width={40} compact /></View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Text style={st.colH}>MADE</Text><NumBox value={got[p.id] ?? ''} onChange={x => setGot({ ...got, [p.id]: x })} min={0} max={k.cards} width={40} compact /></View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Pressable onPress={() => { tap(); setGot({ ...got, [p.id]: hit ? '' : String(bd) }); }} style={[st.madeBtn, hit && st.madeOn]}>
+                  <Text style={{ color: hit ? C.ink : C.green, fontWeight: '900', fontSize: 14 }}>{hit ? '✓ Made it' : '✓ Made'}</Text>
+                </Pressable>
+                {auto >= 0 && auto !== bd
+                  ? <Pressable onPress={() => { tap(); setGot({ ...got, [p.id]: String(auto) }); }} style={st.restBtn}><Text style={{ color: C.gold, fontWeight: '800', fontSize: 13 }}>Got {auto}</Text></Pressable>
+                  : <View style={{ flex: 1 }} />}
+                <NumBox value={got[p.id] ?? ''} onChange={x => setGot({ ...got, [p.id]: x })} min={0} max={k.cards} width={40} compact />
               </View>
+              {has && <Text style={{ color: pts > 0 ? C.green : pts < 0 ? C.red : C.muted, fontWeight: '800', fontSize: 13, marginTop: 8, textAlign: 'right' }}>
+                {hit ? 'Exact · ' : `Made ${num(got[p.id])} · ${Math.abs(num(got[p.id]) - bd)} off · `}{signed(pts)}
+              </Text>}
             </View>
           );
         })}
       </>;
-      save = () => { onSave({ bid: Object.fromEntries(g.players.map(p => [p.id, num(bid[p.id])])), got: Object.fromEntries(g.players.map(p => [p.id, num(got[p.id])])) }); delete drafts[g.id]; };
+      save = () => onSave({ bid: Object.fromEntries(g.players.map(p => [p.id, num(bid[p.id])])), got: Object.fromEntries(g.players.map(p => [p.id, num(got[p.id])])) });
       break;
     }
     case 'targets': {
@@ -228,7 +275,7 @@ export function Entry({ g, visible, onClose, onSave }: Props){
     <Sheet visible={visible} onClose={onClose} title={title}
       footer={def.kind === 'pick' ? undefined : <>
         {!!note && <Text style={{ color: ok ? C.muted : C.red, fontSize: 13, textAlign: 'center', marginBottom: 8 }}>{note}</Text>}
-        <Btn title={`Save round ${ri + 1}`} onPress={save} disabled={!ok} />
+        <Btn title={def.kind === 'kachuful' && phase === 'bid' ? 'Save bids · play the hand' : `Save round ${ri + 1}`} onPress={save} disabled={!ok} />
       </>}>
       {body}
     </Sheet>
@@ -290,5 +337,9 @@ const st = StyleSheet.create({
   bannerBig: { color: C.text, fontSize: 22, fontWeight: '800' },
   kRow: { padding: 12, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, marginBottom: 10 },
   dTag: { color: C.ink, backgroundColor: C.gold, fontSize: 9, fontWeight: '900', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
+  bidChip: { color: C.gold2, backgroundColor: 'rgba(232,195,106,0.16)', borderWidth: 1, borderColor: 'rgba(232,195,106,0.45)', fontSize: 13, fontWeight: '900', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, overflow: 'hidden' },
+  madeBtn: { paddingVertical: 9, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(76,211,155,0.6)', backgroundColor: 'rgba(76,211,155,0.08)' },
+  madeOn: { backgroundColor: C.green, borderColor: C.green },
+  restBtn: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(232,195,106,0.45)' },
   colH: { color: C.muted, fontSize: 11, fontWeight: '800', letterSpacing: 1, textAlign: 'center' },
 });

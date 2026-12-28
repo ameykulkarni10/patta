@@ -36,6 +36,7 @@ function Board({ g }: { g: Game }){
   const [burst, setBurst] = useState(0);
   const wasOver = useRef(st.over);
   const ri = playedRounds(g);
+  const bidsIn = def.kind === 'kachuful' && g.pending?.r === ri ? g.pending.bid : null;
   const outSet = new Set(st.sides.filter(x => x.out).map(x => x.id));
   let dealer = dealerOf(g, ri);
   for(let k = 1; dealer && outSet.has(dealer.id) && k <= g.players.length; k++) dealer = dealerOf(g, ri + k);
@@ -52,9 +53,9 @@ function Board({ g }: { g: Game }){
     toast(`Round ${ri + 1} saved`);
   }
   function undo(){
-    if(!g.rounds.length) return;
+    if(!g.rounds.length && !g.pending) return;
     LayoutAnimation.configureNext(ANIM);
-    app.undo(g.id); setMenu(false); toast('Last round removed');
+    const was = !!g.pending; app.undo(g.id); setMenu(false); toast(was ? 'Bids cleared' : 'Last round removed');
   }
   async function shareLink(){
     const url = gameLink(g);
@@ -108,9 +109,10 @@ function Board({ g }: { g: Game }){
               {g.players.map(p => <Text key={p.id} style={{ color: C.text, fontSize: 13 }}>{p.name}: <Text style={{ color: C.gold, fontWeight: '800' }}>{targetOf(g, p.id, ri)}</Text></Text>)}
             </Card>
           )}
-          {st.sides.map((x, i) => <Row key={x.id} x={x} first={i === 0 && st.played > 0} low={low} dealer={!def.teams && dealer?.id === x.id && !st.over} unit={g.s.unit} over={st.over} winner={st.winner === x.id} loser={st.loser === x.id}
+          {st.sides.map((x, i) => <Row key={x.id} x={x} bid={bidsIn ? bidsIn[x.id] : undefined} first={i === 0 && st.played > 0} low={low} dealer={!def.teams && dealer?.id === x.id && !st.over} unit={g.s.unit} over={st.over} winner={st.winner === x.id} loser={st.loser === x.id}
             onRejoin={def.id.startsWith('pool') && x.out && !st.over ? () => confirm(`Let ${x.name} rejoin?`, 'Rejoin', () => { LayoutAnimation.configureNext(ANIM); app.rejoin(g.id, x.id); toast(`${x.name} is back in`); }) : undefined} />)}
-          {st.played === 0 && <Text style={{ color: C.muted, textAlign: 'center', marginTop: 10 }}>Play the first hand, then tap “Add round”.</Text>}
+          {st.played === 0 && !bidsIn && <Text style={{ color: C.muted, textAlign: 'center', marginTop: 10 }}>{def.kind === 'kachuful' ? 'Tap “Take bids” before the hand is played.' : 'Play the first hand, then tap “Add round”.'}</Text>}
+          {!!bidsIn && <Text style={{ color: C.muted, textAlign: 'center', marginTop: 4, fontSize: 13 }}>Bids are in. Play the hand, then tap “Tricks made”.</Text>}
         </>}
 
         {tab === 'rounds' && <Grid g={g} onDelete={i => confirm(`Delete round ${g.rounds.slice(0, i + 1).filter(r => !r.adj).length}?`, 'Delete', () => { LayoutAnimation.configureNext(ANIM); app.removeRound(g.id, i); })} />}
@@ -124,12 +126,12 @@ function Board({ g }: { g: Game }){
               <Ghost title="Share" onPress={shareText} style={{ paddingHorizontal: 20 }} />
             </View>
           : <View style={{ flexDirection: 'row', gap: 10 }}>
-              {g.rounds.length > 0 && <Ghost title="↶ Undo" onPress={undo} style={{ paddingHorizontal: 16 }} />}
-              <Btn title={`Add round ${ri + 1}`} icon="＋" style={{ flex: 1 }} onPress={() => setEntry(true)} />
+              {(g.rounds.length > 0 || !!bidsIn) && <Ghost title="↶ Undo" onPress={undo} style={{ paddingHorizontal: 16 }} />}
+              <Btn title={def.kind === 'kachuful' ? (bidsIn ? `Tricks made · round ${ri + 1}` : `Take bids · round ${ri + 1}`) : `Add round ${ri + 1}`} icon={def.kind === 'kachuful' ? (bidsIn ? '✓' : '✋') : '＋'} style={{ flex: 1 }} onPress={() => setEntry(true)} />
             </View>}
       </View>
 
-      <Entry g={g} visible={entry} onClose={() => setEntry(false)} onSave={save} />
+      <Entry g={g} visible={entry} onClose={() => setEntry(false)} onSave={save} onBids={b => { LayoutAnimation.configureNext(ANIM); app.setBids(g.id, ri, b); setEntry(false); tap(); toast('Bids saved · play the hand'); }} />
 
       <Sheet visible={menu} onClose={() => setMenu(false)} title={g.title}>
         <View style={{ gap: 10 }}>
@@ -180,7 +182,7 @@ function Board({ g }: { g: Game }){
   );
 }
 
-function Row({ x, first, low, dealer, unit, over, winner, loser, onRejoin }: { x: Side; first: boolean; low: boolean; dealer: boolean; unit?: string; over: boolean; winner: boolean; loser: boolean; onRejoin?: () => void }){
+function Row({ x, first, low, dealer, unit, over, winner, loser, onRejoin, bid }: { x: Side; first: boolean; low: boolean; dealer: boolean; unit?: string; over: boolean; winner: boolean; loser: boolean; onRejoin?: () => void; bid?: number }){
   const pop = useRef(new Animated.Value(1)).current;
   const prev = useRef(x.total);
   useEffect(() => {
@@ -203,6 +205,7 @@ function Row({ x, first, low, dealer, unit, over, winner, loser, onRejoin }: { x
           <Text style={st2.name} numberOfLines={1}>{x.name}</Text>
           {first && !x.out && <Text style={{ fontSize: 15 }}>{over && winner ? '🏆' : '👑'}</Text>}
           {dealer && <Text style={st2.dealer}>DEALS</Text>}
+          {bid !== undefined && <Text style={st2.bidTag}>BID {bid}</Text>}
           {x.out && <Text style={st2.outTag}>OUT</Text>}
         </View>
         {!!x.sub && <Text style={{ color: C.muted, fontSize: 12 }} numberOfLines={1}>{x.sub}</Text>}
@@ -330,6 +333,7 @@ const st2 = StyleSheet.create({
   bar: { height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.1)', overflow: 'hidden', marginTop: 3 },
   barIn: { height: 5, borderRadius: 3 },
   teamDot: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  bidTag: { color: C.ink, backgroundColor: C.gold2, fontSize: 10, fontWeight: '900', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
   winBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: C.gold },
   foot: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, backgroundColor: 'rgba(10,31,24,0.95)', borderTopWidth: 1, borderTopColor: C.line },
   gRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.06)' },

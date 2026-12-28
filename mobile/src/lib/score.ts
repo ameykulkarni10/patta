@@ -15,6 +15,7 @@ export type Game = {
   created: number;
   ended?: number;
   dealer0: number;
+  pending?: { r: number; bid: Record<string, number> };  // kachuful: bids saved before the hand is played
 };
 
 export type Side = {
