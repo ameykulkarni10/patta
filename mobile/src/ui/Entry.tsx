@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Game, Round, dealerOf, kachufulRound, playedRounds, signed, standings, targetOf } from '../lib/score';
 import { gameById, kachufulScore, SUITS, SUIT_NAMES } from '../lib/games';
 import { Avatar, Btn, Ghost, Label, NumBox, Segs, Sheet } from './kit';
-import { C, tap } from './theme';
+import { C, tap, thud } from './theme';
 
 type Props = { g: Game; visible: boolean; onClose(): void; onSave(r: Omit<Round, 'at'>): void; onBids?(bid: Record<string, number> | null): void };
 
@@ -30,6 +30,7 @@ export function Entry({ g, visible, onClose, onSave, onBids }: Props){
   const [partners, setPartners] = useState<string[]>([]);
   const [t, setT] = useState<[string, string]>(['', '']);
   const [phase, setPhase] = useState<'bid' | 'made'>('bid');
+  const [clock, setClock] = useState({ who: '', left: 0 });
 
   useEffect(() => {
     if(!visible) return;
@@ -39,6 +40,24 @@ export function Entry({ g, visible, onClose, onSave, onBids }: Props){
     setBid(pb ? Object.fromEntries(Object.entries(pb).map(([k, x]) => [k, String(x)])) : {});
     setGot({}); setPhase(pb ? 'made' : 'bid');
   }, [visible]);
+
+  // bid timer: runs for whoever is next to bid
+  const timerTurn = useMemo(() => {
+    if(def.kind !== 'kachuful' || !g.s.timer || phase !== 'bid' || !visible) return '';
+    const d = dealerOf(g, ri); const di = d ? g.players.findIndex(p => p.id === d.id) : -1;
+    const order = di < 0 ? g.players : [...g.players.slice(di + 1), ...g.players.slice(0, di + 1)];
+    return order.find(p => bid[p.id] === undefined || bid[p.id] === '')?.id || '';
+  }, [bid, phase, visible, ri]);
+  useEffect(() => {
+    if(!timerTurn){ setClock({ who: '', left: 0 }); return; }
+    setClock({ who: timerTurn, left: g.s.timer || 0 });
+    const iv = setInterval(() => setClock(c => {
+      if(c.who !== timerTurn || c.left <= 0) return c;
+      if(c.left === 1) thud(); else if(c.left <= 4) tap();
+      return { ...c, left: c.left - 1 };
+    }), 1000);
+    return () => clearInterval(iv);
+  }, [timerTurn]);
 
   const num = (x?: string) => Number(x) || 0;
   let body: React.ReactNode = null, ok = true, note = '', save = () => {};
@@ -100,6 +119,7 @@ export function Entry({ g, visible, onClose, onSave, onBids }: Props){
         </View>
       );
       if(phase === 'bid'){
+        const turn = order.find(p => !filled(bid, p.id));
         ok = allBid && !hooked;
         note = !allBid ? 'Enter everyone\'s bid. Dealer bids last.' : hooked ? `${dealer?.name} (dealer) can't bid ${num(bid[dealer!.id])}: bids can't add up to ${k.cards}` : '';
         body = <>
@@ -112,11 +132,17 @@ export function Entry({ g, visible, onClose, onSave, onBids }: Props){
             // what the dealer can't say
             const rest = order.slice(0, -1).every(q => filled(bid, q.id)) ? k.cards - order.slice(0, -1).reduce((a, q) => a + num(bid[q.id]), 0) : -1;
             return (
-              <View key={p.id} style={[st.kRow, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+              <View key={p.id} style={[st.kRow, { flexDirection: 'row', alignItems: 'center', gap: 10 }, !!g.s.timer && turn?.id === p.id && { borderColor: clock.left <= 5 ? C.red : C.gold, borderWidth: 1.5 }]}>
                 <Text style={{ color: C.muted, width: 14, fontWeight: '800' }}>{i + 1}</Text>
                 <Avatar name={p.name} color={p.color} size={30} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: C.text, fontWeight: '800', fontSize: 15 }} numberOfLines={1}>{p.name}</Text>
+                  {!!g.s.timer && turn?.id === p.id && clock.who === p.id && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                    <View style={{ flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                      <View style={{ width: `${Math.max(0, clock.left) / g.s.timer * 100}%`, height: 5, backgroundColor: clock.left <= 5 ? C.red : C.gold }} />
+                    </View>
+                    <Text style={{ color: clock.left <= 5 ? C.red : C.gold, fontWeight: '900', fontSize: 12, width: 34, textAlign: 'right' }}>{clock.left > 0 ? `${clock.left}s` : 'Time!'}</Text>
+                  </View>}
                   {isD && <Text style={{ color: g.s.hook && rest >= 0 && rest <= k.cards ? C.gold : C.muted, fontSize: 11 }}>{g.s.hook && rest >= 0 && rest <= k.cards ? `Dealer · can't say ${rest}` : 'Dealer · bids last'}</Text>}
                 </View>
                 <NumBox value={bid[p.id] ?? ''} onChange={x => setBid({ ...bid, [p.id]: x })} min={0} max={k.cards} width={44} />

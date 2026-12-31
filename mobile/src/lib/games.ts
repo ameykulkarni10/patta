@@ -32,6 +32,7 @@ export type Settings = {
   mode?: 'win' | 'lose';      // pick: are we picking the winner or the loser
   unit?: string;              // what the numbers are called
   decks?: number;             // mendikot: 1 or 2 decks
+  timer?: number;             // kachuful: seconds each player has to bid (0 = off)
 };
 
 export type HandType = { k: string; label: string; pts: number };

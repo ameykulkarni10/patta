@@ -3,7 +3,7 @@ import { Alert, Animated, LayoutAnimation, Modal, Platform, Pressable, ScrollVie
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Line, LinearGradient as SvgGrad, Path, Stop, Text as SvgText } from 'react-native-svg';
 import { useApp } from '../../lib/store';
 import { gameById, SUITS, SUIT_NAMES } from '../../lib/games';
 import { Game, Side, dealerOf, fmt, kachufulRound, playedRounds, roundDeltas, signed, standings, summaryText, targetOf, sidesOf } from '../../lib/score';
@@ -278,46 +278,169 @@ function Grid({ g, onDelete }: { g: Game; onDelete(i: number): void }){
   );
 }
 
+// smooth curve through points (Catmull-Rom → cubic Bézier)
+function smooth(pts: [number, number][]){
+  if(pts.length < 2) return pts.length ? `M${pts[0][0]},${pts[0][1]}` : '';
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for(let i = 0; i < pts.length - 1; i++){
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C${c1x},${c1y} ${c2x},${c2y} ${p2[0]},${p2[1]}`;
+  }
+  return d;
+}
+const niceStep = (span: number) => { const r = span / 4, m = Math.pow(10, Math.floor(Math.log10(r || 1))); return [1, 2, 5, 10].map(k => k * m).find(k => k >= r) || m * 10; };
+
 function Chart({ g }: { g: Game }){
   const { width } = useWindowDimensions();
   const st = standings(g);
-  const W = Math.min(width, 560) - 32, H = 260, P = 30;
-  const n = Math.max(1, st.series[0]?.pts.length - 1 || 1);
+  const [mode, setMode] = useState<'race' | 'rounds'>('race');
+  const [focus, setFocus] = useState<string | null>(null);
+  const [cur, setCur] = useState<number | null>(null);
+  const fade = useRef(new Animated.Value(0)).current;
+  useEffect(() => { fade.setValue(0); Animated.timing(fade, { toValue: 1, duration: 600, useNativeDriver: Platform.OS !== 'web' }).start(); }, [mode, st.played]);
+  const sides = sidesOf(g);
+  const names = Object.fromEntries(sides.map(x => [x.id, x.name]));
+  if(st.played === 0) return <Card style={{ alignItems: 'center', paddingVertical: 34 }}><Text style={{ fontSize: 34 }}>📈</Text><Text style={{ color: C.muted, textAlign: 'center', marginTop: 8 }}>The chart appears after the first round.</Text></Card>;
+
+  const W = Math.min(width, 560) - 52, H = 250, L = 34, R = 34, T = 16, B = 26;
+  const n = Math.max(1, (st.series[0]?.pts.length || 1) - 1);
   const all = st.series.flatMap(s => s.pts);
-  let lo = Math.min(0, ...all), hi = Math.max(1, ...all);
-  if(hi === lo) hi = lo + 1;
-  const X = (i: number) => P + (i / n) * (W - 20 - P - 12);
-  const Y = (v: number) => 10 + (1 - (v - lo) / (hi - lo)) * (H - 40);
-  const names = Object.fromEntries(sidesOf(g).map(x => [x.id, x.name]));
-  if(st.played === 0) return <Text style={{ color: C.muted, textAlign: 'center', marginTop: 20 }}>The chart appears after the first round.</Text>;
+  const step = niceStep((Math.max(...all) - Math.min(0, ...all)) || 10);
+  const lo = Math.floor(Math.min(0, ...all) / step) * step, hi = Math.max(step, Math.ceil(Math.max(...all) / step) * step);
+  const X = (i: number) => L + (i / n) * (W - L - R);
+  const Y = (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B);
+  const ticks: number[] = []; for(let v = lo; v <= hi + 1e-9; v += step) ticks.push(v);
+  const ri = cur ?? n;
+  const at = st.series.map(s => ({ ...s, v: s.pts[Math.min(ri, s.pts.length - 1)], d: ri > 0 ? s.pts[ri] - s.pts[ri - 1] : 0 })).sort((a, b) => b.v - a.v);
+  const pick = (x: number) => { const i = Math.round(((x - L) / (W - L - R)) * n); setCur(Math.max(0, Math.min(n, i))); };
+  const dim = (id: string) => focus && focus !== id;
+
+  // stats
+  let best = { id: '', d: -Infinity, r: 0 }, worst = { id: '', d: Infinity, r: 0 }, lead: Record<string, number> = {};
+  st.series.forEach(s => s.pts.forEach((v, i) => { if(!i) return; const d = v - s.pts[i - 1]; if(d > best.d) best = { id: s.id, d, r: i }; if(d < worst.d) worst = { id: s.id, d, r: i }; }));
+  for(let i = 1; i <= n; i++){ const top = [...st.series].sort((a, b) => b.pts[i] - a.pts[i])[0]; if(top) lead[top.id] = (lead[top.id] || 0) + 1; }
+  const mostLed = Object.entries(lead).sort((a, b) => b[1] - a[1])[0];
+  const deltas = at.map(s => s.d); const dMax = Math.max(1, ...deltas.map(Math.abs));
+
   return (
-    <Card style={{ padding: 10 }}>
-      <Svg width={W - 20} height={H}>
-        {[lo, (lo + hi) / 2, hi].map((v, i) => (
-          <React.Fragment key={i}>
-            <Line x1={P} x2={W - 20} y1={Y(v)} y2={Y(v)} stroke="rgba(255,255,255,0.1)" strokeDasharray="4 4" />
-            <SvgText x={P - 6} y={Y(v) + 4} fill={C.muted} fontSize={10} textAnchor="end">{Math.round(v)}</SvgText>
-          </React.Fragment>
-        ))}
-        {g.s.limit && gameById(g.def).kind === 'points' ? <Line x1={P} x2={W - 20} y1={Y(g.s.limit)} y2={Y(g.s.limit)} stroke={C.red} strokeWidth={1.5} /> : null}
-        {st.series.map(s => (
-          <React.Fragment key={s.id}>
-            <Polyline points={s.pts.map((v, i) => `${X(i)},${Y(v)}`).join(' ')} fill="none" stroke={s.color} strokeWidth={2.5} strokeLinejoin="round" />
-            <Circle cx={X(s.pts.length - 1)} cy={Y(s.pts[s.pts.length - 1])} r={4} fill={s.color} />
-          </React.Fragment>
-        ))}
-        <SvgText x={X(0)} y={H - 8} fill={C.muted} fontSize={10}>Start</SvgText>
-        <SvgText x={X(n)} y={H - 8} fill={C.muted} fontSize={10} textAnchor="end">Round {st.played}</SvgText>
-      </Svg>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6, paddingHorizontal: 6 }}>
-        {st.series.map(s => (
-          <View key={s.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: s.color }} />
-            <Text style={{ color: C.text, fontSize: 12 }}>{names[s.id]}</Text>
-          </View>
+    <View style={{ gap: 12 }}>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Segs value={mode} options={[{ v: 'race', t: '🏁 Race' }, { v: 'rounds', t: '📊 Each round' }]} onChange={v => { tap(); setMode(v); }} />
+      </View>
+
+      <Card style={{ padding: 10, overflow: 'hidden' }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 6, marginBottom: 4 }}>
+          <Text style={{ color: C.gold2, fontFamily: SERIF, fontSize: 18, fontWeight: '800' }}>{ri === 0 ? 'Start' : `After round ${ri}`}</Text>
+          {cur !== null && <Pressable onPress={() => setCur(null)} hitSlop={8}><Text style={{ color: C.muted, fontSize: 12 }}>Latest ›</Text></Pressable>}
+        </View>
+        {mode === 'race' ? (
+          <Animated.View style={{ opacity: fade }}
+            onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true}
+            onResponderGrant={e => pick(e.nativeEvent.locationX)} onResponderMove={e => pick(e.nativeEvent.locationX)}>
+            <Svg width={W} height={H}>
+              <Defs>
+                {st.series.map(s => (
+                  <SvgGrad key={s.id} id={`g${s.id}`} x1="0" y1="0" x2="0" y2="1">
+                    <Stop offset="0" stopColor={s.color} stopOpacity={0.35} />
+                    <Stop offset="1" stopColor={s.color} stopOpacity={0} />
+                  </SvgGrad>
+                ))}
+              </Defs>
+              {ticks.map(v => (
+                <G key={v}>
+                  <Line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke={v === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.07)'} strokeWidth={v === 0 ? 1.2 : 1} />
+                  <SvgText x={L - 6} y={Y(v) + 4} fill={C.muted} fontSize={10} textAnchor="end">{fmt(v)}</SvgText>
+                </G>
+              ))}
+              {g.s.limit && gameById(g.def).kind === 'points' && g.s.limit <= hi ? <G>
+                <Line x1={L} x2={W - R} y1={Y(g.s.limit)} y2={Y(g.s.limit)} stroke={C.red} strokeWidth={1.5} strokeDasharray="6 4" />
+                <SvgText x={W - R} y={Y(g.s.limit) - 4} fill={C.red} fontSize={10} textAnchor="end">OUT {g.s.limit}</SvgText>
+              </G> : null}
+              <Line x1={X(ri)} x2={X(ri)} y1={T} y2={H - B} stroke="rgba(246,220,152,0.45)" strokeWidth={1} strokeDasharray="3 3" />
+              {/* areas: only for the focused / leading line so it stays readable */}
+              {st.series.filter(s => focus ? s.id === focus : s.id === at[0].id).map(s => {
+                const pts = s.pts.map((v, i) => [X(i), Y(v)] as [number, number]);
+                return <Path key={'a' + s.id} d={`${smooth(pts)} L${X(s.pts.length - 1)},${Y(lo)} L${X(0)},${Y(lo)} Z`} fill={`url(#g${s.id})`} />;
+              })}
+              {st.series.map(s => {
+                const pts = s.pts.map((v, i) => [X(i), Y(v)] as [number, number]);
+                const last = pts[pts.length - 1];
+                return (
+                  <G key={s.id} opacity={dim(s.id) ? 0.18 : 1}>
+                    <Path d={smooth(pts)} fill="none" stroke={s.color} strokeWidth={focus === s.id ? 5 : 8} strokeOpacity={0.15} strokeLinecap="round" />
+                    <Path d={smooth(pts)} fill="none" stroke={s.color} strokeWidth={focus === s.id ? 3.5 : 2.5} strokeLinecap="round" strokeLinejoin="round" />
+                    <Circle cx={last[0]} cy={last[1]} r={9} fill={s.color} />
+                    <SvgText x={last[0]} y={last[1] + 3.5} fill={C.ink} fontSize={10} fontWeight="900" textAnchor="middle">{(names[s.id] || '?')[0].toUpperCase()}</SvgText>
+                  </G>
+                );
+              })}
+              {cur !== null && cur < n && at.map(s => <Circle key={'c' + s.id} cx={X(ri)} cy={Y(s.v)} r={dim(s.id) ? 0 : 5} fill={C.bg} stroke={s.color} strokeWidth={2.5} />)}
+              {Array.from({ length: n + 1 }, (_, i) => i).filter(i => n <= 10 || i % Math.ceil(n / 8) === 0 || i === n).map(i => (
+                <SvgText key={'x' + i} x={X(i)} y={H - 8} fill={i === ri ? C.gold2 : C.muted} fontSize={10} fontWeight={i === ri ? '800' : '400'} textAnchor="middle">{i === 0 ? '0' : `R${i}`}</SvgText>
+              ))}
+            </Svg>
+          </Animated.View>
+        ) : (
+          <Animated.View style={{ opacity: fade }}>
+            <View style={{ flexDirection: 'row', gap: 4, height: 150, alignItems: 'center', paddingHorizontal: 6 }}>
+              {Array.from({ length: n }, (_, k) => k + 1).map(r => {
+                const ds = st.series.map(s => s.pts[r] - s.pts[r - 1]);
+                const m = Math.max(1, ...st.series.flatMap(s => s.pts.slice(1).map((v, i) => Math.abs(v - s.pts[i]))));
+                return (
+                  <Pressable key={r} onPress={() => { tap(); setCur(r); }} style={{ flex: 1, height: '100%', justifyContent: 'center', borderRadius: 6, backgroundColor: r === ri ? 'rgba(246,220,152,0.1)' : 'transparent' }}>
+                    <View style={{ height: '50%', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 1 }}>
+                      {st.series.map((s, j) => <View key={s.id} style={{ flex: 1, maxWidth: 8, height: `${Math.max(0, ds[j]) / m * 100}%`, backgroundColor: s.color, opacity: dim(s.id) ? 0.2 : 1, borderTopLeftRadius: 3, borderTopRightRadius: 3 }} />)}
+                    </View>
+                    <View style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.25)' }} />
+                    <View style={{ height: '50%', flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'center', gap: 1 }}>
+                      {st.series.map((s, j) => <View key={s.id} style={{ flex: 1, maxWidth: 8, height: `${Math.max(0, -ds[j]) / m * 100}%`, backgroundColor: s.color, opacity: dim(s.id) ? 0.2 : 0.55, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 }} />)}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={{ color: C.muted, fontSize: 11, textAlign: 'center', marginTop: 6 }}>Above the line = points won · below = points lost · tap a round</Text>
+          </Animated.View>
+        )}
+
+        {/* who is where at the selected round */}
+        <View style={{ marginTop: 8, gap: 6 }}>
+          {at.map((s, i) => (
+            <Pressable key={s.id} onPress={() => { tap(); setFocus(focus === s.id ? null : s.id); }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 12, backgroundColor: focus === s.id ? 'rgba(255,255,255,0.08)' : 'transparent', opacity: dim(s.id) ? 0.45 : 1 }}>
+              <Text style={{ color: C.muted, width: 16, fontWeight: '800', fontFamily: SERIF }}>{i + 1}</Text>
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: s.color }} />
+              <Text style={{ color: C.text, fontWeight: '700', fontSize: 14, width: 84 }} numberOfLines={1}>{names[s.id]}</Text>
+              <View style={{ flex: 1, height: 8, flexDirection: 'row' }}>
+                <View style={{ flex: 1, alignItems: 'flex-end' }}>{s.d < 0 && <View style={{ width: `${-s.d / dMax * 100}%`, height: 8, borderRadius: 4, backgroundColor: C.red }} />}</View>
+                <View style={{ width: 1, backgroundColor: 'rgba(255,255,255,0.25)' }} />
+                <View style={{ flex: 1 }}>{s.d > 0 && <View style={{ width: `${s.d / dMax * 100}%`, height: 8, borderRadius: 4, backgroundColor: C.green }} />}</View>
+              </View>
+              <Text style={{ color: s.d > 0 ? C.green : s.d < 0 ? C.red : C.muted, fontSize: 12, fontWeight: '800', width: 40, textAlign: 'right' }}>{ri ? signed(s.d) : ''}</Text>
+              <Text style={{ color: C.text, fontSize: 17, fontWeight: '800', fontFamily: SERIF, width: 50, textAlign: 'right' }}>{fmt(s.v)}</Text>
+            </Pressable>
+          ))}
+          <Text style={{ color: C.muted, fontSize: 11, textAlign: 'center' }}>Drag across the chart to replay · tap a name to spotlight</Text>
+        </View>
+      </Card>
+
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {[
+          { e: '🚀', t: 'Best round', v: best.id ? `${names[best.id]} ${signed(best.d)}` : '—', s: best.id ? `round ${best.r}` : '' },
+          { e: '💥', t: 'Worst round', v: worst.id && worst.d < 0 ? `${names[worst.id]} ${signed(worst.d)}` : '—', s: worst.id && worst.d < 0 ? `round ${worst.r}` : '' },
+          { e: '👑', t: 'Led most', v: mostLed ? names[mostLed[0]] : '—', s: mostLed ? `${mostLed[1]} of ${n} rounds` : '' },
+        ].map(x => (
+          <Card key={x.t} style={{ flex: 1, padding: 10, gap: 2 }}>
+            <Text style={{ fontSize: 18 }}>{x.e}</Text>
+            <Text style={{ color: C.muted, fontSize: 11 }}>{x.t}</Text>
+            <Text style={{ color: C.text, fontWeight: '800', fontSize: 13 }} numberOfLines={1}>{x.v}</Text>
+            {!!x.s && <Text style={{ color: C.muted, fontSize: 11 }}>{x.s}</Text>}
+          </Card>
         ))}
       </View>
-    </Card>
+    </View>
   );
 }
 

@@ -152,6 +152,10 @@ export default function NewGame(){
               <View><Text style={st.rl}>Points for an exact bid</Text>
                 <Segs value={s.scoring || 'x10-miss'} options={[{ v: 'x10-miss', t: '×10, miss −10' }, { v: '10+bid', t: '10 + bid' }, { v: 'bid*10', t: 'bid × 10' }, { v: '1+bid', t: '1 + bid' }, { v: 'bid+tricks', t: 'Miss = tricks' }]} onChange={v => set({ scoring: v })} />
               </View>
+              <View><Text style={st.rl}>Bid timer</Text>
+                <Segs value={s.timer || 0} options={[{ v: 0, t: 'Off' }, { v: 10, t: '10s' }, { v: 20, t: '20s' }, { v: 30, t: '30s' }, { v: 60, t: '1 min' }]} onChange={v => set({ timer: v })} />
+                <Text style={st.hint}>{s.timer ? `Each player gets ${s.timer}s to say their bid. The clock moves to the next player as bids go in.` : 'No time limit on bids.'}</Text>
+              </View>
               <Toggle label="Dealer can't balance the bids" sub="Warn if total bids equal the cards dealt" value={!!s.hook} onChange={v => set({ hook: v })} />
             </>}
             {def.id === 'mendikot' && <>
