@@ -8,6 +8,7 @@ import { useApp } from '../../lib/store';
 import { gameById, SUITS, SUIT_NAMES } from '../../lib/games';
 import { Game, Side, dealerOf, fmt, kachufulRound, playedRounds, roundDeltas, signed, standings, summaryText, targetOf, sidesOf } from '../../lib/score';
 import { gameLink } from '../../lib/share';
+import { goLive, pushLive, stopLive, watchLink } from '../../lib/live';
 import { Avatar, Bg, Btn, Card, Confetti, Ghost, Label, Segs, Sheet, TopBar, s as ks, useToast } from '../../ui/kit';
 import { Entry } from '../../ui/Entry';
 import { C, SERIF, tap, thud, yay } from '../../ui/theme';
@@ -22,7 +23,7 @@ export default function Play(){
   return <Board g={g} />;
 }
 
-function Board({ g }: { g: Game }){
+export function Board({ g, viewer }: { g: Game; viewer?: { at: number; ended: boolean; offline: boolean; code: string } }){
   const app = useApp();
   const toast = useToast();
   const ins = useSafeAreaInsets();
@@ -34,6 +35,8 @@ function Board({ g }: { g: Game }){
   const [rules, setRules] = useState(false);
   const [party, setParty] = useState(false);
   const [burst, setBurst] = useState(0);
+  const [liveSheet, setLiveSheet] = useState(false);
+  const [liveBusy, setLiveBusy] = useState(false);
   const wasOver = useRef(st.over);
   const ri = playedRounds(g);
   const bidsIn = def.kind === 'kachuful' && g.pending?.r === ri ? g.pending.bid : null;
@@ -45,6 +48,30 @@ function Board({ g }: { g: Game }){
     if(st.over && !wasOver.current && !g.ended){ setParty(true); setBurst(b => b + 1); yay(); winSound(); }
     wasOver.current = st.over;
   }, [st.over]);
+
+  // host: send every change to viewers (debounced)
+  useEffect(() => {
+    if(viewer || !g.live) return;
+    const t = setTimeout(() => { pushLive(g).catch(() => {}); }, 400);
+    return () => clearTimeout(t);
+  }, [g]);
+  async function startLive(){
+    setLiveBusy(true);
+    try{ const l = await goLive(g); app.setLive(g.id, l); yay(); }
+    catch(e){ toast('Could not go live. Check your internet.'); }
+    setLiveBusy(false);
+  }
+  async function endLive(){
+    await stopLive(g); app.setLive(g.id, undefined); setLiveSheet(false); toast('Stopped sharing live');
+  }
+  async function shareWatch(){
+    if(!g.live) return;
+    const url = watchLink(g.live.id);
+    try{
+      if(Platform.OS === 'web' && !(navigator as any).share){ await Clipboard.setStringAsync(url); toast('Link copied'); return; }
+      await Share.share({ message: `${def.emoji} Watch our ${def.name} scores live on Patta\nCode ${g.live.id}\n${url}`, url, title: g.title });
+    }catch(e){}
+  }
 
   function save(r: any){
     LayoutAnimation.configureNext(ANIM);
@@ -85,9 +112,12 @@ function Board({ g }: { g: Game }){
 
   return (
     <Bg>
-      <TopBar title={g.title} sub={sub} right={
-        <Pressable onPress={() => { tap(); setMenu(true); }} style={ks.iconBtn} accessibilityLabel="Game menu"><Text style={{ color: C.text, fontSize: 20, marginTop: -6 }}>⋯</Text></Pressable>
-      } />
+      <TopBar title={g.title} sub={sub} right={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {(viewer || g.live) && <Pressable onPress={() => { tap(); viewer ? setRules(true) : setLiveSheet(true); }} style={st2.livePill}>
+          <LiveDot off={viewer ? viewer.offline || viewer.ended : false} /><Text style={{ color: '#fff', fontWeight: '900', fontSize: 11, letterSpacing: 1 }}>{viewer?.ended ? 'ENDED' : 'LIVE'}</Text>
+        </Pressable>}
+        {!viewer && <Pressable onPress={() => { tap(); setMenu(true); }} style={ks.iconBtn} accessibilityLabel="Game menu"><Text style={{ color: C.text, fontSize: 20, marginTop: -6 }}>⋯</Text></Pressable>}
+      </View>} />
       <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
         <Segs value={tab} options={[{ v: 'board', t: '🏆 Board' }, { v: 'rounds', t: '📋 Rounds' }, { v: 'chart', t: '📈 Chart' }]} onChange={v => setTab(v)} />
       </View>
@@ -110,15 +140,22 @@ function Board({ g }: { g: Game }){
             </Card>
           )}
           {st.sides.map((x, i) => <Row key={x.id} x={x} bid={bidsIn ? bidsIn[x.id] : undefined} first={i === 0 && st.played > 0} low={low} dealer={!def.teams && dealer?.id === x.id && !st.over} unit={g.s.unit} over={st.over} winner={st.winner === x.id} loser={st.loser === x.id}
-            onRejoin={def.id.startsWith('pool') && x.out && !st.over ? () => confirm(`Let ${x.name} rejoin?`, 'Rejoin', () => { LayoutAnimation.configureNext(ANIM); app.rejoin(g.id, x.id); toast(`${x.name} is back in`); }) : undefined} />)}
-          {st.played === 0 && !bidsIn && <Text style={{ color: C.muted, textAlign: 'center', marginTop: 10 }}>{def.kind === 'kachuful' ? 'Tap “Take bids” before the hand is played.' : 'Play the first hand, then tap “Add round”.'}</Text>}
-          {!!bidsIn && <Text style={{ color: C.muted, textAlign: 'center', marginTop: 4, fontSize: 13 }}>Bids are in. Play the hand, then tap “Tricks made”.</Text>}
+            onRejoin={!viewer && def.id.startsWith('pool') && x.out && !st.over ? () => confirm(`Let ${x.name} rejoin?`, 'Rejoin', () => { LayoutAnimation.configureNext(ANIM); app.rejoin(g.id, x.id); toast(`${x.name} is back in`); }) : undefined} />)}
+          {st.played === 0 && !bidsIn && <Text style={{ color: C.muted, textAlign: 'center', marginTop: 10 }}>{viewer ? 'Waiting for the first round…' : def.kind === 'kachuful' ? 'Tap “Take bids” before the hand is played.' : 'Play the first hand, then tap “Add round”.'}</Text>}
+          {!!bidsIn && <Text style={{ color: C.muted, textAlign: 'center', marginTop: 4, fontSize: 13 }}>{viewer ? 'Bids are in. The hand is being played…' : 'Bids are in. Play the hand, then tap “Tricks made”.'}</Text>}
         </>}
 
-        {tab === 'rounds' && <Grid g={g} onDelete={i => confirm(`Delete round ${g.rounds.slice(0, i + 1).filter(r => !r.adj).length}?`, 'Delete', () => { LayoutAnimation.configureNext(ANIM); app.removeRound(g.id, i); })} />}
+        {tab === 'rounds' && <Grid g={g} onDelete={viewer ? () => {} : i => confirm(`Delete round ${g.rounds.slice(0, i + 1).filter(r => !r.adj).length}?`, 'Delete', () => { LayoutAnimation.configureNext(ANIM); app.removeRound(g.id, i); })} />}
         {tab === 'chart' && <Chart g={g} />}
       </ScrollView>
 
+      {viewer ? <View style={[st2.foot, { paddingBottom: ins.bottom + 12 }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <LiveDot off={viewer.offline || viewer.ended} />
+          <Text style={{ color: C.text, flex: 1, fontSize: 13 }}>{viewer.ended ? 'The host stopped sharing. These are the final scores.' : viewer.offline ? 'Reconnecting…' : `Watching live · code ${viewer.code} · updated ${ago(viewer.at)}`}</Text>
+          <Ghost small title="Save copy" onPress={() => { const nid = app.importGame(g); toast('Saved to your games'); router.replace({ pathname: '/play/[id]', params: { id: nid } }); }} />
+        </View>
+      </View> :
       <View style={[st2.foot, { paddingBottom: ins.bottom + 12 }]}>
         {st.over
           ? <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -129,13 +166,28 @@ function Board({ g }: { g: Game }){
               {(g.rounds.length > 0 || !!bidsIn) && <Ghost title="↶ Undo" onPress={undo} style={{ paddingHorizontal: 16 }} />}
               <Btn title={def.kind === 'kachuful' ? (bidsIn ? `Tricks made · round ${ri + 1}` : `Take bids · round ${ri + 1}`) : `Add round ${ri + 1}`} icon={def.kind === 'kachuful' ? (bidsIn ? '✓' : '✋') : '＋'} style={{ flex: 1 }} onPress={() => setEntry(true)} />
             </View>}
-      </View>
+      </View>}
 
-      <Entry g={g} visible={entry} onClose={() => setEntry(false)} onSave={save} onBids={b => { LayoutAnimation.configureNext(ANIM); app.setBids(g.id, ri, b); setEntry(false); tap(); toast('Bids saved · play the hand'); }} />
+      {!viewer && <Sheet visible={liveSheet} onClose={() => setLiveSheet(false)} title="📡 Share scores live">
+        {g.live ? <View style={{ gap: 12 }}>
+          <Text style={{ color: C.muted, fontSize: 14, lineHeight: 20 }}>Anyone with this code or link can watch the scores update on their phone. They can only look, not change anything.</Text>
+          <View style={st2.codeBox}><Text style={st2.code}>{g.live.id.split('').join(' ')}</Text></View>
+          <Btn title="Share watch link" icon="🔗" onPress={shareWatch} />
+          <Ghost title="Copy code" onPress={async () => { await Clipboard.setStringAsync(g.live!.id); toast('Code copied'); }} />
+          <Ghost danger title="Stop sharing live" onPress={endLive} />
+        </View> : <View style={{ gap: 12 }}>
+          <Text style={{ color: C.muted, fontSize: 14, lineHeight: 20 }}>Let others follow this game on their own phones. You keep scoring here as usual; every round you save shows up for them in a couple of seconds.</Text>
+          <Text style={{ color: C.muted, fontSize: 13, lineHeight: 19 }}>Needs internet. Player names and scores are sent to Patta's live server and deleted 3 days after the last update.</Text>
+          <Btn title={liveBusy ? 'Starting…' : 'Go live'} icon="📡" onPress={startLive} disabled={liveBusy} />
+        </View>}
+      </Sheet>}
+
+      {!viewer && <Entry g={g} visible={entry} onClose={() => setEntry(false)} onSave={save} onBids={b => { LayoutAnimation.configureNext(ANIM); app.setBids(g.id, ri, b); setEntry(false); tap(); toast('Bids saved · play the hand'); }} />}
 
       <Sheet visible={menu} onClose={() => setMenu(false)} title={g.title}>
         <View style={{ gap: 10 }}>
-          <Ghost title="🔗  Share live score link" onPress={shareLink} />
+          <Ghost title={g.live ? '📡  Live sharing is on' : '📡  Share scores live'} onPress={() => { setMenu(false); setLiveSheet(true); }} />
+          <Ghost title="🔗  Share a snapshot link" onPress={shareLink} />
           <Ghost title="💬  Share result as text" onPress={shareText} />
           <Ghost title="📖  How scoring works" onPress={() => { setMenu(false); setRules(true); }} />
           {g.rounds.length > 0 && <Ghost title="↶  Undo last round" onPress={undo} />}
@@ -180,6 +232,20 @@ function Board({ g }: { g: Game }){
       </Modal>
     </Bg>
   );
+}
+
+function ago(t: number){
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  return s < 10 ? 'just now' : s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+}
+function LiveDot({ off }: { off?: boolean }){
+  const a = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if(off) return;
+    const loop = Animated.loop(Animated.sequence([Animated.timing(a, { toValue: 0.25, duration: 700, useNativeDriver: Platform.OS !== 'web' }), Animated.timing(a, { toValue: 1, duration: 700, useNativeDriver: Platform.OS !== 'web' })]));
+    loop.start(); return () => loop.stop();
+  }, [off]);
+  return <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: off ? C.muted : '#ff4d4d', opacity: off ? 1 : a }} />;
 }
 
 function Row({ x, first, low, dealer, unit, over, winner, loser, onRejoin, bid }: { x: Side; first: boolean; low: boolean; dealer: boolean; unit?: string; over: boolean; winner: boolean; loser: boolean; onRejoin?: () => void; bid?: number }){
@@ -457,6 +523,9 @@ const st2 = StyleSheet.create({
   barIn: { height: 5, borderRadius: 3 },
   teamDot: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   bidTag: { color: C.ink, backgroundColor: C.gold2, fontSize: 10, fontWeight: '900', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
+  livePill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, backgroundColor: 'rgba(255,77,77,0.22)', borderWidth: 1, borderColor: 'rgba(255,77,77,0.6)' },
+  codeBox: { alignItems: 'center', paddingVertical: 16, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.3)', borderWidth: 1, borderColor: 'rgba(232,195,106,0.4)' },
+  code: { color: C.gold2, fontSize: 34, fontWeight: '900', fontFamily: SERIF, letterSpacing: 2 },
   winBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: C.gold },
   foot: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, backgroundColor: 'rgba(10,31,24,0.95)', borderTopWidth: 1, borderTopColor: C.line },
   gRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.06)' },

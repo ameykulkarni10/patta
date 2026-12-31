@@ -36,6 +36,7 @@ type State = Data & {
   rematch(id: string): string;
   importGame(g: Game): string;
   setBids(id: string, r: number, bid: Record<string, number> | null): void;
+  setLive(id: string, live: { id: string; key: string } | undefined): void;
   setHaptics(v: boolean): void;
   forgetName(n: string): void;
 };
@@ -69,6 +70,7 @@ export const useApp = create<State>((set, get) => {
     addRound: (id, r) => edit(id, g => ({ ...g, rounds: [...g.rounds, { ...r, at: Date.now() }], ended: undefined, pending: undefined })),
     undo: (id) => edit(id, g => g.pending ? { ...g, pending: undefined } : ({ ...g, rounds: g.rounds.slice(0, -1), ended: undefined })),
     removeRound: (id, i) => edit(id, g => ({ ...g, rounds: g.rounds.filter((_, j) => j !== i), ended: undefined, pending: undefined })),
+    setLive: (id, live) => edit(id, g => ({ ...g, live })),
     setBids: (id, r, bid) => edit(id, g => ({ ...g, pending: bid ? { r, bid } : undefined })),
     rejoin(id, pid){
       const g = get().games.find(x => x.id === id); if(!g) return;
@@ -83,12 +85,12 @@ export const useApp = create<State>((set, get) => {
     remove: (id) => up({ games: get().games.filter(g => g.id !== id) }),
     rematch(id){
       const g = get().games.find(x => x.id === id)!;
-      const n: Game = { ...g, id: uid(), rounds: [], created: Date.now(), ended: undefined, pending: undefined, dealer0: (g.dealer0 + 1) % g.players.length };
+      const n: Game = { ...g, id: uid(), rounds: [], created: Date.now(), ended: undefined, pending: undefined, live: undefined, dealer0: (g.dealer0 + 1) % g.players.length };
       up({ games: [n, ...get().games] });
       return n.id;
     },
     importGame(g){
-      const n: Game = { ...g, id: uid() };
+      const n: Game = { ...g, id: uid(), live: undefined };
       up({ games: [n, ...get().games] });
       return n.id;
     },

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Linking as RNLinking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking as RNLinking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,6 +7,7 @@ import { useApp } from '../lib/store';
 import { GAMES, gameById } from '../lib/games';
 import { standings, fmt, playedRounds } from '../lib/score';
 import { readGameLink } from '../lib/share';
+import { readLiveLink } from '../lib/live';
 import { Avatar, Bg, Card, Label, Logo, Toggle, useToast } from '../ui/kit';
 import { C, SERIF, tap } from '../ui/theme';
 
@@ -23,11 +24,19 @@ export default function Home(){
   const ins = useSafeAreaInsets();
   const toast = useToast();
   const [showAll, setShowAll] = useState(false);
+  const [code, setCode] = useState('');
+  const watch = () => { const c = code.trim().toUpperCase(); if(c.length !== 6) return toast('Codes have 6 letters'); tap(); setCode(''); router.push({ pathname: '/watch/[code]', params: { code: c } }); };
 
   // Someone opened a shared scoreboard link
   const url = Linking.useLinkingURL();
   useEffect(() => {
     const href = Platform.OS === 'web' && typeof location !== 'undefined' ? location.href : url;
+    const code = readLiveLink(href);
+    if(code){
+      if(Platform.OS === 'web') try{ history.replaceState(null, '', location.pathname); }catch(e){}
+      setTimeout(() => router.push({ pathname: '/watch/[code]', params: { code } }), 50);
+      return;
+    }
     const g = readGameLink(href);
     if(!g) return;
     if(Platform.OS === 'web') try{ history.replaceState(null, '', location.pathname); }catch(e){}
@@ -58,6 +67,14 @@ export default function Home(){
             </View>
           </View>
         )}
+
+        <View style={st.watch}>
+          <Text style={{ fontSize: 22 }}>📡</Text>
+          <TextInput value={code} onChangeText={t => setCode(t.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase())} onSubmitEditing={watch}
+            placeholder="Watch a game: enter code" placeholderTextColor={C.muted} autoCapitalize="characters" autoCorrect={false}
+            style={{ flex: 1, minWidth: 0, width: 10, color: C.text, fontSize: 15, fontWeight: code ? '800' : '400', letterSpacing: code ? 3 : 0, paddingVertical: 4 }} />
+          {code.length === 6 && <Pressable onPress={watch} style={st.watchGo}><Text style={{ color: C.ink, fontWeight: '900' }}>Watch</Text></Pressable>}
+        </View>
 
         <View>
           <Label>Start a game</Label>
@@ -93,7 +110,7 @@ export default function Home(){
         <Card>
           <Toggle label="Vibration" sub="A little buzz when you save a round" value={app.haptics} onChange={app.setHaptics} />
           <Text style={{ color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 6 }}>
-            Free, no login, no ads. Your games stay on this phone.{' '}
+            Free, no login, no ads. Your games stay on this phone unless you share them live.{' '}
             <Text style={{ color: C.gold }} onPress={() => RNLinking.openURL('https://patta.web01labs.com/privacy.html')}>Privacy</Text>
             {' · '}
             <Text style={{ color: C.gold }} onPress={() => RNLinking.openURL('https://web01labs.com')}>A web01labs app</Text>
@@ -129,6 +146,8 @@ function GameRow({ id }: { id: string }){
 
 const st = StyleSheet.create({
   brand: { color: C.text, fontSize: 30, fontWeight: '800', fontFamily: SERIF, letterSpacing: -0.5 },
+  watch: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: C.card, borderWidth: 1, borderColor: C.line },
+  watchGo: { backgroundColor: C.gold, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   tile: { width: '48%', flexGrow: 1, padding: 13, borderRadius: 18, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, gap: 4, minHeight: 104 },
   tileT: { color: C.text, fontSize: 15, fontWeight: '800', marginTop: 6 },

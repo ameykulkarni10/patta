@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
   // Shared live score links (…/#g=…) open in the app
-  if(/[#&]g=/.test(location.hash)) location.replace('/app/' + location.hash);
+  if(/[#&](g|live)=/.test(location.hash)) location.replace('/app/' + location.hash);
 </script>
 <title>Patta — scores for Indian card games</title>
 <meta name="description" content="Free scorekeeper for Rummy, Kachuful, Mendikot, 29, Seep, Teen Patti, Gadha Ladan and more. No login, no ads, your games stay on your phone.">

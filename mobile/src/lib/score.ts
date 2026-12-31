@@ -15,7 +15,8 @@ export type Game = {
   created: number;
   ended?: number;
   dealer0: number;
-  pending?: { r: number; bid: Record<string, number> };  // kachuful: bids saved before the hand is played
+  pending?: { r: number; bid: Record<string, number> };
+  live?: { id: string; key: string };  // host only: this game is being shared live  // kachuful: bids saved before the hand is played
 };
 
 export type Side = {
