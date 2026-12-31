@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.web01labs.patta",
+      "sha256_cert_fingerprints": [
+        "F0:D9:53:AE:51:FB:2B:0E:DA:F3:DC:37:D7:E6:80:54:74:B5:A7:98:3D:C0:07:8F:49:E9:33:20:30:C0:E4:BA",
+        "FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C"
+      ]
+    }
+  }
+]
