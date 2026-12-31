@@ -7,6 +7,7 @@ import { useApp, PCOLORS } from '../lib/store';
 import { Settings, gameById, kachufulPlan } from '../lib/games';
 import { Avatar, Bg, Btn, Card, Ghost, Label, NumBox, Segs, Toggle, TopBar, s as ks, useToast } from '../ui/kit';
 import { C, tap } from '../ui/theme';
+import { TimerPick, timerLabel } from '../ui/TimerPick';
 
 export default function NewGame(){
   const { def: defId } = useLocalSearchParams<{ def: string }>();
@@ -23,6 +24,7 @@ export default function NewGame(){
   const [teamNames, setTeamNames] = useState<[string, string]>(['Team A', 'Team B']);
   const [dealer, setDealer] = useState(0);
   const set = (p: Partial<Settings>) => setS(x => ({ ...x, ...p }));
+  const [shareLive, setShareLive] = useState(false);
 
   function add(raw = text){
     const parts = raw.split(/[\n,]+/).map(x => x.trim()).filter(Boolean);
@@ -65,7 +67,7 @@ export default function NewGame(){
     const teams = def.teams ? [side.map((t, i) => t === 0 ? i : -1).filter(i => i >= 0), side.map((t, i) => t === 1 ? i : -1).filter(i => i >= 0)] as [number[], number[]] : undefined;
     const id = app.create(def.id, names, s, teams, teams ? teamNames : undefined, dealer);
     if(title.trim() && title.trim() !== def.name) useApp.setState(st => ({ games: st.games.map(g => g.id === id ? { ...g, title: title.trim() } : g) }));
-    router.replace({ pathname: '/play/[id]', params: { id } });
+    router.replace({ pathname: '/play/[id]', params: shareLive ? { id, live: '1' } : { id } });
   }
 
   return (
@@ -153,8 +155,8 @@ export default function NewGame(){
                 <Segs value={s.scoring || 'x10-miss'} options={[{ v: 'x10-miss', t: '×10, miss −10' }, { v: '10+bid', t: '10 + bid' }, { v: 'bid*10', t: 'bid × 10' }, { v: '1+bid', t: '1 + bid' }, { v: 'bid+tricks', t: 'Miss = tricks' }]} onChange={v => set({ scoring: v })} />
               </View>
               <View><Text style={st.rl}>Bid timer</Text>
-                <Segs value={s.timer || 0} options={[{ v: 0, t: 'Off' }, { v: 10, t: '10s' }, { v: 20, t: '20s' }, { v: 30, t: '30s' }, { v: 60, t: '1 min' }]} onChange={v => set({ timer: v })} />
-                <Text style={st.hint}>{s.timer ? `Each player gets ${s.timer}s to say their bid. The clock moves to the next player as bids go in.` : 'No time limit on bids.'}</Text>
+                <TimerPick value={s.timer} onChange={v => set({ timer: v })} />
+                <Text style={st.hint}>{s.timer ? `Each player gets ${timerLabel(s.timer)} to say their bid. You can change this during the game.` : 'No time limit on bids. You can turn it on during the game.'}</Text>
               </View>
               <Toggle label="Dealer can't balance the bids" sub="Warn if total bids equal the cards dealt" value={!!s.hook} onChange={v => set({ hook: v })} />
             </>}
@@ -177,6 +179,12 @@ export default function NewGame(){
         </View>
       </ScrollView>
       <View style={[st.foot, { paddingBottom: ins.bottom + 12 }]}>
+        <View style={st.liveRow}>
+          <Text style={{ fontSize: 20 }}>📡</Text>
+          <View style={{ flex: 1 }}>
+            <Toggle label="Share scores live" sub="Others can follow on their phones with a code" value={shareLive} onChange={setShareLive} />
+          </View>
+        </View>
         {!!problem && names.length > 0 && <Text style={{ color: C.muted, fontSize: 12, textAlign: 'center', marginBottom: 8 }}>{problem}</Text>}
         <Btn title="Start game" icon="🃏" onPress={start} disabled={!!problem && !text.trim()} />
       </View>
@@ -197,6 +205,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 }
 
 const st = StyleSheet.create({
+  liveRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14, backgroundColor: 'rgba(255,77,77,0.08)', borderWidth: 1, borderColor: 'rgba(255,77,77,0.3)' },
   plus: { width: 52, borderRadius: 14, backgroundColor: C.gold, alignItems: 'center', justifyContent: 'center' },
   chip: { paddingVertical: 7, paddingHorizontal: 12, borderRadius: 99, borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
   player: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 14, backgroundColor: C.card, borderWidth: 1, borderColor: C.line },

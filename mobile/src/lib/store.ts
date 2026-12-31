@@ -37,6 +37,7 @@ type State = Data & {
   importGame(g: Game): string;
   setBids(id: string, r: number, bid: Record<string, number> | null): void;
   setLive(id: string, live: { id: string; key: string } | undefined): void;
+  setSettings(id: string, s: Partial<Settings>): void;
   setHaptics(v: boolean): void;
   forgetName(n: string): void;
 };
@@ -71,6 +72,7 @@ export const useApp = create<State>((set, get) => {
     undo: (id) => edit(id, g => g.pending ? { ...g, pending: undefined } : ({ ...g, rounds: g.rounds.slice(0, -1), ended: undefined })),
     removeRound: (id, i) => edit(id, g => ({ ...g, rounds: g.rounds.filter((_, j) => j !== i), ended: undefined, pending: undefined })),
     setLive: (id, live) => edit(id, g => ({ ...g, live })),
+    setSettings: (id, p) => edit(id, g => ({ ...g, s: { ...g.s, ...p } })),
     setBids: (id, r, bid) => edit(id, g => ({ ...g, pending: bid ? { r, bid } : undefined })),
     rejoin(id, pid){
       const g = get().games.find(x => x.id === id); if(!g) return;

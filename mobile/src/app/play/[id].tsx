@@ -17,13 +17,13 @@ import { win as winSound } from '../../lib/fx';
 const ANIM = { duration: 380, update: { type: LayoutAnimation.Types.spring, springDamping: 0.75 }, create: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity }, delete: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity } };
 
 export default function Play(){
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, live } = useLocalSearchParams<{ id: string; live?: string }>();
   const g = useApp(s => s.games.find(x => x.id === id));
   if(!g) return <Bg><TopBar title="Game not found" /><Text style={{ color: C.muted, padding: 20 }}>This game was deleted.</Text></Bg>;
-  return <Board g={g} />;
+  return <Board g={g} autoLive={live === '1'} />;
 }
 
-export function Board({ g, viewer }: { g: Game; viewer?: { at: number; ended: boolean; offline: boolean; code: string } }){
+export function Board({ g, viewer, autoLive }: { g: Game; viewer?: { at: number; ended: boolean; offline: boolean; code: string }; autoLive?: boolean }){
   const app = useApp();
   const toast = useToast();
   const ins = useSafeAreaInsets();
@@ -61,6 +61,12 @@ export function Board({ g, viewer }: { g: Game; viewer?: { at: number; ended: bo
     catch(e){ toast('Could not go live. Check your internet.'); }
     setLiveBusy(false);
   }
+  // started with "Share scores live" switched on
+  const autoDone = useRef(false);
+  useEffect(() => {
+    if(!autoLive || autoDone.current || g.live || viewer) return;
+    autoDone.current = true; setLiveSheet(true); startLive();
+  }, []);
   async function endLive(){
     await stopLive(g); app.setLive(g.id, undefined); setLiveSheet(false); toast('Stopped sharing live');
   }
@@ -116,6 +122,9 @@ export function Board({ g, viewer }: { g: Game; viewer?: { at: number; ended: bo
         {(viewer || g.live) && <Pressable onPress={() => { tap(); viewer ? setRules(true) : setLiveSheet(true); }} style={st2.livePill}>
           <LiveDot off={viewer ? viewer.offline || viewer.ended : false} /><Text style={{ color: '#fff', fontWeight: '900', fontSize: 11, letterSpacing: 1 }}>{viewer?.ended ? 'ENDED' : 'LIVE'}</Text>
         </Pressable>}
+        {!viewer && !g.live && !st.over && <Pressable onPress={() => { tap(); setLiveSheet(true); }} style={st2.goLive} accessibilityLabel="Go live">
+          <Text style={{ fontSize: 13 }}>📡</Text><Text style={{ color: C.gold2, fontWeight: '900', fontSize: 12 }}>Go live</Text>
+        </Pressable>}
         {!viewer && <Pressable onPress={() => { tap(); setMenu(true); }} style={ks.iconBtn} accessibilityLabel="Game menu"><Text style={{ color: C.text, fontSize: 20, marginTop: -6 }}>⋯</Text></Pressable>}
       </View>} />
       <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
@@ -141,6 +150,19 @@ export function Board({ g, viewer }: { g: Game; viewer?: { at: number; ended: bo
           )}
           {st.sides.map((x, i) => <Row key={x.id} x={x} bid={bidsIn ? bidsIn[x.id] : undefined} first={i === 0 && st.played > 0} low={low} dealer={!def.teams && dealer?.id === x.id && !st.over} unit={g.s.unit} over={st.over} winner={st.winner === x.id} loser={st.loser === x.id}
             onRejoin={!viewer && def.id.startsWith('pool') && x.out && !st.over ? () => confirm(`Let ${x.name} rejoin?`, 'Rejoin', () => { LayoutAnimation.configureNext(ANIM); app.rejoin(g.id, x.id); toast(`${x.name} is back in`); }) : undefined} />)}
+          {!viewer && !g.live && !st.over && st.played < 2 && <Pressable onPress={() => { tap(); setLiveSheet(true); }} style={st2.liveTip}>
+            <Text style={{ fontSize: 22 }}>📡</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: C.text, fontWeight: '800', fontSize: 14 }}>Show scores on everyone's phone</Text>
+              <Text style={{ color: C.muted, fontSize: 12 }}>Go live and share a code. They watch, you keep scoring.</Text>
+            </View>
+            <Text style={{ color: C.gold2, fontWeight: '900' }}>Go live ›</Text>
+          </Pressable>}
+          {!viewer && !!g.live && <Pressable onPress={() => { tap(); setLiveSheet(true); }} style={[st2.liveTip, { borderColor: 'rgba(255,77,77,0.45)', backgroundColor: 'rgba(255,77,77,0.08)' }]}>
+            <LiveDot />
+            <Text style={{ color: C.text, flex: 1, fontSize: 13 }}>Live · code <Text style={{ fontWeight: '900', color: C.gold2, letterSpacing: 1 }}>{g.live.id}</Text></Text>
+            <Text style={{ color: C.gold2, fontWeight: '800', fontSize: 13 }}>Share ›</Text>
+          </Pressable>}
           {st.played === 0 && !bidsIn && <Text style={{ color: C.muted, textAlign: 'center', marginTop: 10 }}>{viewer ? 'Waiting for the first round…' : def.kind === 'kachuful' ? 'Tap “Take bids” before the hand is played.' : 'Play the first hand, then tap “Add round”.'}</Text>}
           {!!bidsIn && <Text style={{ color: C.muted, textAlign: 'center', marginTop: 4, fontSize: 13 }}>{viewer ? 'Bids are in. The hand is being played…' : 'Bids are in. Play the hand, then tap “Tricks made”.'}</Text>}
         </>}
@@ -523,6 +545,8 @@ const st2 = StyleSheet.create({
   barIn: { height: 5, borderRadius: 3 },
   teamDot: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   bidTag: { color: C.ink, backgroundColor: C.gold2, fontSize: 10, fontWeight: '900', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
+  goLive: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99, borderWidth: 1.5, borderColor: 'rgba(232,195,106,0.7)', backgroundColor: 'rgba(232,195,106,0.1)' },
+  liveTip: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(232,195,106,0.4)', backgroundColor: 'rgba(232,195,106,0.07)' },
   livePill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, backgroundColor: 'rgba(255,77,77,0.22)', borderWidth: 1, borderColor: 'rgba(255,77,77,0.6)' },
   codeBox: { alignItems: 'center', paddingVertical: 16, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.3)', borderWidth: 1, borderColor: 'rgba(232,195,106,0.4)' },
   code: { color: C.gold2, fontSize: 34, fontWeight: '900', fontFamily: SERIF, letterSpacing: 2 },

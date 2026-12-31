@@ -3,6 +3,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Game, Round, dealerOf, kachufulRound, playedRounds, signed, standings, targetOf } from '../lib/score';
 import { gameById, kachufulScore, SUITS, SUIT_NAMES } from '../lib/games';
+import { useApp } from '../lib/store';
+import { TimerPick, timerLabel } from './TimerPick';
 import { Avatar, Btn, Ghost, Label, NumBox, Segs, Sheet } from './kit';
 import { C, tap, thud } from './theme';
 
@@ -31,6 +33,8 @@ export function Entry({ g, visible, onClose, onSave, onBids }: Props){
   const [t, setT] = useState<[string, string]>(['', '']);
   const [phase, setPhase] = useState<'bid' | 'made'>('bid');
   const [clock, setClock] = useState({ who: '', left: 0 });
+  const [timerEdit, setTimerEdit] = useState(false);
+  const setSettings = useApp(a => a.setSettings);
 
   useEffect(() => {
     if(!visible) return;
@@ -47,7 +51,7 @@ export function Entry({ g, visible, onClose, onSave, onBids }: Props){
     const d = dealerOf(g, ri); const di = d ? g.players.findIndex(p => p.id === d.id) : -1;
     const order = di < 0 ? g.players : [...g.players.slice(di + 1), ...g.players.slice(0, di + 1)];
     return order.find(p => bid[p.id] === undefined || bid[p.id] === '')?.id || '';
-  }, [bid, phase, visible, ri]);
+  }, [bid, phase, visible, ri, g.s.timer]);
   useEffect(() => {
     if(!timerTurn){ setClock({ who: '', left: 0 }); return; }
     setClock({ who: timerTurn, left: g.s.timer || 0 });
@@ -57,7 +61,7 @@ export function Entry({ g, visible, onClose, onSave, onBids }: Props){
       return { ...c, left: c.left - 1 };
     }), 1000);
     return () => clearInterval(iv);
-  }, [timerTurn]);
+  }, [timerTurn, g.s.timer]);
 
   const num = (x?: string) => Number(x) || 0;
   let body: React.ReactNode = null, ok = true, note = '', save = () => {};
@@ -124,9 +128,18 @@ export function Entry({ g, visible, onClose, onSave, onBids }: Props){
         note = !allBid ? 'Enter everyone\'s bid. Dealer bids last.' : hooked ? `${dealer?.name} (dealer) can't bid ${num(bid[dealer!.id])}: bids can't add up to ${k.cards}` : '';
         body = <>
           {banner}
-          <Text style={{ color: hooked ? C.red : C.muted, fontSize: 13, marginBottom: 12, textAlign: 'center' }}>
-            Step 1 of 2 · Bids {bids} of {k.cards}{allBid ? (bids > k.cards ? ' · overbid' : bids < k.cards ? ' · underbid' : '') : ''}
-          </Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+            <Text style={{ color: hooked ? C.red : C.muted, fontSize: 13 }}>
+              Step 1 of 2 · Bids {bids} of {k.cards}{allBid ? (bids > k.cards ? ' · overbid' : bids < k.cards ? ' · underbid' : '') : ''}
+            </Text>
+            <Pressable onPress={() => { tap(); setTimerEdit(!timerEdit); }} hitSlop={8} style={st.timerChip}>
+              <Text style={{ color: g.s.timer ? C.gold2 : C.muted, fontWeight: '800', fontSize: 12 }}>⏱ {timerLabel(g.s.timer)} ▾</Text>
+            </Pressable>
+          </View>
+          {timerEdit && <View style={[st.kRow, { gap: 6 }]}>
+            <Text style={{ color: C.text, fontWeight: '800' }}>Bid timer</Text>
+            <TimerPick value={g.s.timer} onChange={v => setSettings(g.id, { timer: v })} />
+          </View>}
           {order.map((p, i) => {
             const isD = dealer?.id === p.id;
             // what the dealer can't say
@@ -363,6 +376,7 @@ const st = StyleSheet.create({
   bannerBig: { color: C.text, fontSize: 22, fontWeight: '800' },
   kRow: { padding: 12, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, marginBottom: 10 },
   dTag: { color: C.ink, backgroundColor: C.gold, fontSize: 9, fontWeight: '900', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
+  timerChip: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 99, borderWidth: 1, borderColor: 'rgba(232,195,106,0.4)' },
   bidChip: { color: C.gold2, backgroundColor: 'rgba(232,195,106,0.16)', borderWidth: 1, borderColor: 'rgba(232,195,106,0.45)', fontSize: 13, fontWeight: '900', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, overflow: 'hidden' },
   madeBtn: { paddingVertical: 9, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(76,211,155,0.6)', backgroundColor: 'rgba(76,211,155,0.08)' },
   madeOn: { backgroundColor: C.green, borderColor: C.green },
